@@ -58,10 +58,13 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.NotNull;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 @Environment(EnvType.CLIENT)
 public class TrackEditCommand implements CommandNodeProvider {
 
+    private static final Logger log = LoggerFactory.getLogger(TrackEditCommand.class);
     public WeakReference<TrackFeature<?>> lastTouchedFeature = new WeakReference<>(null);
 
     private static final SimpleCommandExceptionType NO_TRACK_SELECTED =
@@ -249,7 +252,29 @@ public class TrackEditCommand implements CommandNodeProvider {
                 .then(literal("save")
                         .executes(this::doSave))
                 .then(literal("unselect")
-                        .executes(this::doUnselect));
+                        .executes(this::doUnselect))
+                .then(literal("feature")
+                        .then(literal("remove")
+                                .then(argument("index", IntegerArgumentType.integer(0))
+                                        .executes(this::doRemoveFeature))));
+    }
+
+    private int doRemoveFeature(CommandContext<FabricClientCommandSource> context) throws CommandSyntaxException {
+        Track track = activeTrack();
+
+        int feature_index = IntegerArgumentType.getInteger(context, "index");
+
+        TrackFeature<?> feature = track.getFeatures().get(feature_index);
+
+        if (feature != null) {
+            track.removeFeature(feature);
+
+            context.getSource().sendFeedback(Component.literal("Removed index " + feature + " (" + feature + ")"));
+
+            return Command.SINGLE_SUCCESS;
+        }
+
+        return 0;
     }
 
     private int doLooped(CommandContext<FabricClientCommandSource> context) throws CommandSyntaxException {
@@ -435,30 +460,57 @@ public class TrackEditCommand implements CommandNodeProvider {
 
         EnumSet<GridFlags> flags = ArgumentFetcher.getOptionalArgument(
                 context, "flags", FlagArgumentType::getFlags, EnumSet.noneOf(GridFlags.class));
+
         int index = ArgumentFetcher.getOptionalArgument(
-                context, "index", IntegerArgumentType::getInteger, 0);
+                context, "index", IntegerArgumentType::getInteger,
+                track.getMaxIndexOfFeature(GridLocation.class, -1) + 1);
+
+        List<GridLocation> grids = track.getFeatures()
+                .stream()
+                .filter(GridLocation.class::isInstance)
+                .map(GridLocation.class::cast)
+                .toList();
 
         if (flags.contains(GridFlags.DELETE)) {
-            track.getFeatures()
-                    .stream()
-                    .filter(trackFeature -> trackFeature instanceof GridLocation)
-                    .filter(trackFeature -> ((GridLocation) trackFeature).getIndex() == index)
-                    .toList()
-                    .forEach(track::removeFeature);
-        } else {
-            Vec3 position = player.position();
-            double yaw = player.getYRot();
+            for (GridLocation grid : grids) {
+                if (grid.getIndex() >= index) {
+                    track.removeFeature(grid);
 
-            GridLocation gridLocation = new GridLocation(position.x, position.y, position.z, (float) Math.toRadians(yaw), index);
+                    if (grid.getIndex() > index) {
+                        track.addFeature(new GridLocation(
+                                grid.getX(),
+                                grid.getY(),
+                                grid.getZ(),
+                                grid.getR(),
+                                grid.getIndex() - 1
+                        ));
+                    }
+                }
+            }
 
-            track.addFeature(gridLocation);
             track.updateRenderState();
-
-            lastTouchedFeature = new WeakReference<>(gridLocation);
             return Command.SINGLE_SUCCESS;
         }
 
+        Vec3 position = player.position();
+        float yaw = (float) Math.toRadians(player.getYRot());
+
+        grids.stream()
+                .filter(grid -> grid.getIndex() == index)
+                .forEach(track::removeFeature);
+
+        GridLocation gridLocation = new GridLocation(
+                position.x,
+                position.y,
+                position.z,
+                yaw,
+                index
+        );
+
+        track.addFeature(gridLocation);
         track.updateRenderState();
+
+        lastTouchedFeature = new WeakReference<>(gridLocation);
 
         return Command.SINGLE_SUCCESS;
     }
@@ -474,13 +526,20 @@ public class TrackEditCommand implements CommandNodeProvider {
     private int doSave(CommandContext<FabricClientCommandSource> context) {
         TrackHandler trackHandler = IceStomModClient.getInstance().trackHandler;
 
-        MinecraftServer integratedServer = context.getSource().getWorld().getServer();
+        MinecraftServer integratedServer = Minecraft.getInstance().getSingleplayerServer();;
 
-        Path path = integratedServer.getWorldPath(LevelResource.ROOT).resolve("icestom");
+        if (integratedServer != null) {
+            Path path = integratedServer.getWorldPath(LevelResource.ROOT).resolve("icestom");
 
-        trackHandler.saveAllTracks(path);
+            trackHandler.saveAllTracks(path);
 
-        return Command.SINGLE_SUCCESS;
+            context.getSource().sendFeedback(Component.literal("Saved all tracks!"));
+
+            return Command.SINGLE_SUCCESS;
+        }
+
+        context.getSource().sendFeedback(Component.literal("You can only save a track in singleplayer!"));
+        return 0;
     }
 
     private int doSelect(CommandContext<FabricClientCommandSource> context) {
