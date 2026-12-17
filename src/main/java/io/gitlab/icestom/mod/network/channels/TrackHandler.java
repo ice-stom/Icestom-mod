@@ -2,8 +2,14 @@ package io.gitlab.icestom.mod.network.channels;
 
 import com.google.protobuf.InvalidProtocolBufferException;
 import io.gitlab.icestom.mod.IceStomModClient;
+import io.gitlab.icestom.mod.IceStomModConfig;
 import io.gitlab.icestom.mod.network.ProtoChannel;
+import io.gitlab.icestom.mod.render.renderers.generic.CuboidFeatureRenderer;
+import io.gitlab.icestom.mod.render.renderers.generic.LineFeatureRenderer;
 import io.gitlab.icestom.mod.track.Track;
+import io.gitlab.icestom.mod.track.feature.TrackFeature;
+import io.gitlab.icestom.mod.track.feature.checkpoint.CuboidCheckpoint;
+import io.gitlab.icestom.mod.track.feature.checkpoint.LineCheckpoint;
 import io.gitlab.icestom.protocol.packets.track.ClientboundTrack;
 import io.gitlab.icestom.protocol.packets.track.clientbound.ServerTrack;
 import io.gitlab.icestom.stomtrack.TrackFile;
@@ -41,7 +47,30 @@ public class TrackHandler implements ProtoChannel.ServerHandler, ProtoChannel.Cl
                         Track track1 = Track.fromTrackData(trackFile);
 
                         track1.updateRenderState();
-                        track1.getRenderState().apply();
+
+                        if (IceStomModConfig.get().enableTrackRendering) {
+                            var state = track1.getRenderState();
+
+                            if (IceStomModConfig.get().onlyRenderCheckpoints) {
+                                state.clear();
+
+                                for (TrackFeature<?> feature : track1.getFeatures()) {
+                                    if (feature instanceof CuboidCheckpoint cuboidCheckpoint) {
+                                        var renderState = cuboidCheckpoint.getRenderState(0);
+
+                                        state.cuboidRenderables.add(renderState);
+                                    }
+
+                                    if (feature instanceof LineCheckpoint lineCheckpoint) {
+                                        var renderState = lineCheckpoint.getRenderState(0);
+
+                                        state.lineRenderables.add(renderState);
+                                    }
+                                }
+                            }
+
+                            state.apply();
+                        }
                     } catch (IOException e) {
                         log.error("Failed to decode track file from server", e);
                     }

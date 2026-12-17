@@ -15,6 +15,9 @@ repositories {
 		}
 	}
 
+	maven("https://maven.isxander.dev/releases")
+	maven("https://maven.terraformersmc.com/releases/")
+
 	exclusiveContent {
 		forRepository {
 			maven( "https://api.modrinth.com/maven")
@@ -34,6 +37,9 @@ dependencies {
 	implementation("io.gitlab.icestom:stomtrack:0.0.24")
 	implementation("io.gitlab.icestom:protocol:0.0.1")
 	implementation("io.gitlab.icestom:linefold:0.0.1")
+
+	modImplementation("dev.isxander:yet-another-config-lib:3.8.2+1.21.11-fabric")
+	modImplementation("com.terraformersmc:modmenu:17.0.1")
 
 	modImplementation("net.fabricmc.fabric-api:fabric-api:${property("fabric_api_version")}")
 

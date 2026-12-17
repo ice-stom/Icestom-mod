@@ -31,6 +31,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.server.IntegratedServer;
+import net.minecraft.client.telemetry.events.WorldLoadEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.storage.LevelResource;
 import org.lwjgl.glfw.GLFW;
@@ -69,7 +70,7 @@ public class IceStomModClient implements ClientModInitializer {
     public final BoatLocationRenderer<BoatLocationRenderer.BoatLocationRenderable> boatLocationRenderer = this.registerPipeline(new BoatLocationRenderer<>());
     public final LineSegmentRenderer<LineSegmentRenderer.LineSegmentRenderable> tetherRenderer = this.registerPipeline(new LineSegmentRenderer<>());
 
-    public final PathRenderer<PathRenderer.PathPoint> pbRenderer = this.registerPipeline(new PathRenderer<>());
+    public final DirectionPathRenderer<DirectionPathRenderer.AnglePathPoint> pbRenderer = this.registerPipeline(new DirectionPathRenderer<>());
 
     public final GizmoHandler gizmoHandler = new GizmoHandler();
     public final TrackHandler trackHandler = new TrackHandler();
@@ -90,6 +91,8 @@ public class IceStomModClient implements ClientModInitializer {
     }
 
     public void onInitializeClient() {
+        IceStomModConfig.HANDLER.load();
+
         IceStomMod.CONFIGURATION.registerClientHandler();
         IceStomMod.TIMETRIAL.registerClientHandler();
         IceStomMod.TRACK.registerClientHandler();

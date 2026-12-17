@@ -3,13 +3,13 @@
 	"id": "icestom",
 	"version": "${version}",
 	"name": "Icestom Mod",
-	"description": "This is an example description! Tell everyone what your mod is about!",
+	"description": "Icestom's companion mod for extra functionality while iceboat racing.",
 	"authors": [
-		"localhackerman"
+		"localhackerman / microwavedram"
 	],
 	"contact": {
-		"homepage": "https://fabricmc.net/",
-		"sources": "https://github.com/FabricMC/fabric-example-mod"
+		"homepage": "https://github.com/ice-stom",
+		"sources": "https://github.com/ice-stom/icestom-mod"
 	},
 	"license": "MIT",
 	"icon": "assets/icestom/icon.png",
@@ -20,6 +20,9 @@
 		],
 		"client": [
           	"io.gitlab.icestom.mod.IceStomModClient"
+		],
+		"modmenu": [
+			"io.gitlab.icestom.mod.compat.IceStomModMenuApi"
 		]
 	},
 	"mixins": [
@@ -29,6 +32,7 @@
 		"fabricloader": ">=0.19.3",
 		"minecraft": "~1.21.11",
 		"java": ">=21",
-		"fabric-api": "*"
+		"fabric-api": "*",
+		"yet_another_config_lib_v3": ">=3.8.2+1.21.11-fabric"
 	}
 }

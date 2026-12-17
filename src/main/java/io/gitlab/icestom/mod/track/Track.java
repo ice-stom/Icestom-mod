@@ -36,6 +36,8 @@ import org.slf4j.LoggerFactory;
 
 public class Track {
 
+    public static final TrackRenderStateProvider EMPTY = new TrackRenderStateProvider();
+
     private final TrackRenderStateProvider renderState = new TrackRenderStateProvider();
 
     private static final Logger log = LoggerFactory.getLogger(Track.class);

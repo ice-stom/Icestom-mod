@@ -3,7 +3,9 @@ package io.gitlab.icestom.mod.network.channels;
 import com.google.protobuf.InvalidProtocolBufferException;
 import io.gitlab.icestom.linefold.LZ4SinglePositionReader;
 import io.gitlab.icestom.mod.IceStomModClient;
+import io.gitlab.icestom.mod.IceStomModConfig;
 import io.gitlab.icestom.mod.network.ProtoChannel;
+import io.gitlab.icestom.mod.render.renderers.generic.DirectionPathRenderer;
 import io.gitlab.icestom.mod.render.renderers.generic.PathRenderer;
 import io.gitlab.icestom.protocol.packets.timetrial.ClientboundTimetrial;
 import io.gitlab.icestom.protocol.packets.timetrial.clientbound.ServerPBLine;
@@ -36,12 +38,12 @@ public class TimetrialHandler implements ProtoChannel.ServerHandler, ProtoChanne
             Minecraft.getInstance().doRunTask(() -> {
                 ByteArrayInputStream stream = new ByteArrayInputStream(pbline.getLine().toByteArray());
 
-                List<PathRenderer.PathPoint> points = new ArrayList<>();
+                List<DirectionPathRenderer.AnglePathPoint> points = new ArrayList<>();
 
                 try {
                     LZ4SinglePositionReader.readAll(stream, (x, y, z, yaw) -> {
-                        points.add(new PathRenderer.PathPoint(
-                                x, y, z, 0xFF00FF00
+                        points.add(new DirectionPathRenderer.AnglePathPoint(
+                                x, y, z, (float) Math.toRadians(yaw), 0xFF00FF00 | IceStomModConfig.get().pbLineColor.getRGB()
                         ));
                     });
                 } catch (IOException e) {

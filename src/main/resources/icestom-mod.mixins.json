@@ -7,7 +7,8 @@
     "EditWorldScreenMixin",
     "GameRendererMixin",
     "MouseMixin",
-    "ScrollWheelHandlerMixin"
+    "ScrollWheelHandlerMixin",
+    "ClientLevelMixin"
   ],
   "mixins": [
     "openboatutils.OpenBoatUtilsCompat"
