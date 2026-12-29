@@ -1,6 +1,6 @@
 package io.gitlab.icestom.mod.mixin;
 
-import io.gitlab.icestom.mod.IceStomModClient;
+import io.gitlab.icestom.mod.render.pipeline.IcestomRenderPipeline;
 import net.minecraft.client.renderer.GameRenderer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -11,6 +11,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class GameRendererMixin {
     @Inject(method = "close", at = @At("RETURN"))
     private void onGameRendererClose(CallbackInfo ci) {
-        IceStomModClient.getInstance().closePipelines();
+        IcestomRenderPipeline.closeAll();
     }
 }

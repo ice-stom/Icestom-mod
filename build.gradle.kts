@@ -1,5 +1,5 @@
 plugins {
-	id("net.fabricmc.fabric-loom-remap")
+	id("net.fabricmc.fabric-loom")
 	id("com.gradleup.shadow") version("9.4.3")
 }
 
@@ -30,48 +30,61 @@ repositories {
 
 dependencies {
 	minecraft("com.mojang:minecraft:${property("minecraft_version")}")
-	mappings(loom.officialMojangMappings())
 
-	modImplementation("net.fabricmc:fabric-loader:${property("loader_version")}")
+	implementation("net.fabricmc:fabric-loader:${property("loader_version")}")
 
 	implementation("io.gitlab.icestom:stomtrack:0.0.24")
 	implementation("io.gitlab.icestom:protocol:0.0.1")
 	implementation("io.gitlab.icestom:linefold:0.0.1")
 
-	modImplementation("dev.isxander:yet-another-config-lib:3.8.2+1.21.11-fabric")
-	modImplementation("com.terraformersmc:modmenu:17.0.1")
+	implementation("dev.isxander:yet-another-config-lib:${property("yacl_version")}")
+	implementation("com.terraformersmc:modmenu:${property("modmenu_version")}")
 
-	modImplementation("net.fabricmc.fabric-api:fabric-api:${property("fabric_api_version")}")
+	implementation("net.fabricmc.fabric-api:fabric-api:${property("fabric_api_version")}")
 
 	runtimeOnly("me.djtheredstoner:DevAuth-fabric:1.2.2")
 
-	modImplementation("maven.modrinth:openboatutils:0.5.1c+1.21.9-1.21.11")
+	implementation("maven.modrinth:openboatutils:0.5.1c+1.21.9-1.21.11")
+}
+java {
+	withSourcesJar()
 }
 
 tasks {
-	java {
-		sourceCompatibility = JavaVersion.VERSION_25
-		targetCompatibility = JavaVersion.VERSION_25
+	withType<JavaCompile>().configureEach {
+		options.release.set(25)
+	}
+
+	jar {
+		archiveClassifier.set("slim")
+		val projectName = project.name
+		inputs.property("projectName", projectName)
+		from("LICENSE") {
+			rename { "${it}_$projectName" }
+		}
 	}
 
 	shadowJar {
 		isZip64 = true
-		archiveClassifier.set("dev")
+		archiveClassifier.set("")
+		from(sourceSets.main.get().output)
+		configurations = listOf(project.configurations.runtimeClasspath.get())
+
 		dependencies {
 			include(dependency("io.gitlab.icestom:.*"))
-			exclude(dependency("maven.modrinth:openboatutils:0.5.1c+1.21.9-1.21.11"))
 		}
+
+		val projectName = project.name
+		from("LICENSE") {
+			rename { "${it}_$projectName" }
+		}
+
+		exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA")
+		duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 	}
 
-	remapJar {
-		dependsOn("shadowJar")
-	}
-
-	withType<net.fabricmc.loom.task.RemapJarTask>().configureEach {
-		if (name == "remapJar") {
-			inputFile.set(named<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar>("shadowJar").flatMap { it.archiveFile })
-			archiveClassifier.set("")
-		}
+	assemble {
+		dependsOn(shadowJar)
 	}
 
 	processResources {
@@ -85,23 +98,5 @@ tasks {
 		from(project(":export-worker").tasks.named("shadowJar").map { it.outputs.files.singleFile }) {
 			into("/")
 		}
-	}
-}
-
-tasks.withType<JavaCompile>().configureEach {
-	options.release.set(21)
-}
-
-java {
-	withSourcesJar()
-	sourceCompatibility = JavaVersion.VERSION_25
-	targetCompatibility = JavaVersion.VERSION_25
-}
-
-tasks.jar {
-	val projectName = project.name
-	inputs.property("projectName", projectName)
-	from("LICENSE") {
-		rename { "${it}_$projectName" }
 	}
 }

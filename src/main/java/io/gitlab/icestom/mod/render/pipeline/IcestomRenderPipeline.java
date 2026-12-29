@@ -1,127 +1,151 @@
 package io.gitlab.icestom.mod.render.pipeline;
 
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.ByteBufferBuilder;
-import com.mojang.blaze3d.vertex.MeshData;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 
+import java.util.ArrayList;
 import java.util.List;
-import java.util.OptionalDouble;
-import java.util.OptionalInt;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
-import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.MappableRingBuffer;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelTerrainRenderContext;
+import net.minecraft.client.renderer.StagedVertexBuffer;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 
+/**
+ * Base class for custom world render pipelines on Minecraft 26.3.
+ *
+ * Lifecycle per frame:
+ *  1. Extraction: your code calls {@link #setRenderState(List)} with immutable render states.
+ *  2. Preparation ({@code BEFORE_RENDER_PASS}): {@link #prepare} appends a draw to the shared
+ *     {@link StagedVertexBuffer} and lets the subclass write vertices via {@link #fill}.
+ *  3. Drawing: vanilla owns the RenderPass now, so {@link #drawAll(RenderPass)} is called from
+ *     LevelRendererMixin while the pass is open.
+ *  4. {@code END_MAIN}: the shared buffer's frame is ended.
+ *
+ * Call {@link #register()} once per instance and {@link #closeAll()} from GameRendererMixin.
+ */
 @Environment(EnvType.CLIENT)
 public abstract class IcestomRenderPipeline<RenderState> {
-    private static final ByteBufferBuilder allocator = new ByteBufferBuilder(786432);
+    // Same size you used for the old ByteBufferBuilder allocator. The Fabric docs size this per
+    // pipeline (their example uses RenderType.SMALL_BUFFER_SIZE), so tune it if you see issues.
+    private static final int BUFFER_SIZE = 786432;
+
+    private static final StagedVertexBuffer STAGED_BUFFER = new StagedVertexBuffer(
+            () -> "icestom_mod render pipeline", BUFFER_SIZE);
+    private static final List<IcestomRenderPipeline<?>> INSTANCES = new ArrayList<>();
+    private static boolean frameHookRegistered;
+
     private static final Vector4f COLOR_MODULATOR = new Vector4f(1.0F, 1.0F, 1.0F, 1.0F);
     private static final Vector3f MODEL_OFFSET = new Vector3f();
     private static final Matrix4f TEXTURE_MATRIX = new Matrix4f();
-    protected MappableRingBuffer vertexBuffer;
-    private BufferBuilder buffer;
-    private List<RenderState> renderState;
 
-    protected @NotNull BufferBuilder getBuffer(RenderPipeline pipeline) {
-        if (this.buffer == null) {
-            this.buffer = new BufferBuilder(allocator, pipeline.getVertexFormatMode(), pipeline.getVertexFormat());
-        }
+    private volatile List<RenderState> renderState;
+    private StagedVertexBuffer.Draw draw;
 
-        return this.buffer;
-    }
-
-    protected void clearBuffer() {
-        this.buffer = null;
-    }
-
+    /** The pipeline to draw with. Register it with RenderPipelines.register(...). */
     abstract RenderPipeline getPipeline();
 
-    public void extractAndDraw(WorldRenderContext context) {
-        @Nullable List<RenderState> renderStates = getRenderState();
-        if (renderStates != null && !renderStates.isEmpty()) {
-            if (this.extract(context, this.getPipeline(), renderStates)) {
-                this.draw(Minecraft.getInstance(), this.getPipeline());
-            }
+    /**
+     * Write this frame's vertices. Positions must already be camera-relative, e.g. translate by
+     * -context.levelState().cameraRenderState.pos before calling builder.addVertex(...).
+     */
+    protected abstract void fill(@NotNull LevelTerrainRenderContext context, @NotNull VertexConsumer builder,
+                                 @NotNull List<RenderState> renderStates);
+
+    /** Hooks this pipeline into the level render events. Call once, from your client initializer. */
+    public final void register() {
+        if (!frameHookRegistered) {
+            frameHookRegistered = true;
+            LevelRenderEvents.END_MAIN.register(_ -> STAGED_BUFFER.endFrame());
+        }
+
+        INSTANCES.add(this);
+        LevelRenderEvents.BEFORE_RENDER_PASS.register(this::prepare);
+    }
+
+    private void prepare(LevelTerrainRenderContext context) {
+        this.draw = null;
+
+        List<RenderState> states = this.renderState;
+        if (states == null || states.isEmpty()) {
+            return;
+        }
+
+        RenderPipeline pipeline = this.getPipeline();
+        VertexFormat format = pipeline.getVertexFormatBinding(0);
+        if (format == null) {
+            return;
+        }
+
+        PrimitiveTopology topology = pipeline.getPrimitiveTopology();
+        StagedVertexBuffer.Draw newDraw = STAGED_BUFFER.appendDraw(format, topology,
+                topology == PrimitiveTopology.QUADS ? RenderSystem.getProjectionType().vertexSorting() : null);
+
+        this.fill(context, STAGED_BUFFER.getVertexBuilder(newDraw), states);
+        STAGED_BUFFER.upload();
+
+        this.draw = newDraw;
+    }
+
+    /**
+     * Issues the draw into the render pass vanilla already has open. Override to bind extra
+     * uniforms or textures, calling super.draw(renderPass) afterwards or copying the body.
+     */
+    public void draw(RenderPass renderPass) {
+        StagedVertexBuffer.Draw current = this.draw;
+        if (current == null) {
+            return;
+        }
+
+        StagedVertexBuffer.ExecuteInfo info = STAGED_BUFFER.getExecuteInfo(current);
+        if (info == null) {
+            return;
+        }
+
+        GpuBufferSlice dynamicTransforms = RenderSystem.getDynamicUniforms()
+                .writeTransform(RenderSystem.getModelViewMatrixCopy(), COLOR_MODULATOR, MODEL_OFFSET,
+                        TEXTURE_MATRIX);
+
+        renderPass.pushDebugGroup(() -> "icestom_mod render pipeline");
+        renderPass.setPipeline(RenderSystem.getCompiledPipeline(this.getPipeline()));
+
+        RenderSystem.bindDefaultUniforms(renderPass);
+        renderPass.setUniform("DynamicTransforms", dynamicTransforms);
+
+        renderPass.setVertexBuffer(0, info.vertexBuffer().slice());
+        renderPass.setIndexBuffer(info.indexBuffer(), info.indexType());
+        renderPass.drawIndexed(info.indexCount(), 1, info.firstIndex(), info.baseVertex(), 0);
+        renderPass.popDebugGroup();
+    }
+
+    /** Called from LevelRendererMixin. */
+    public static void drawAll(RenderPass renderPass) {
+        for (IcestomRenderPipeline<?> pipeline : INSTANCES) {
+            pipeline.draw(renderPass);
         }
     }
 
-    public void close() {
-        allocator.close();
-        if (this.vertexBuffer != null) {
-            this.vertexBuffer.close();
-            this.vertexBuffer = null;
-        }
+    /** Called from GameRendererMixin when the renderer closes. */
+    public static void closeAll() {
+        STAGED_BUFFER.close();
     }
 
-    protected abstract boolean extract(WorldRenderContext var1, RenderPipeline var2, @NotNull List<RenderState> renderStates);
-
-    protected abstract void draw(Minecraft minecraft, RenderPipeline pipeline);
-
-    public void setRenderState(List<RenderState> renderState) {
+    /** Pass an immutable, thread-safe list. It is read during the preparation phase. */
+    public void setRenderState(@Nullable List<RenderState> renderState) {
         this.renderState = renderState;
     }
 
     public @Nullable List<RenderState> getRenderState() {
         return this.renderState;
-    }
-
-    protected static void executeDraw(Minecraft client, RenderPipeline pipeline, MeshData builtBuffer,
-            MeshData.DrawState drawParameters, GpuBuffer vertices, VertexFormat format) {
-        GpuBuffer indices;
-        VertexFormat.IndexType indexType;
-        if (pipeline.getVertexFormatMode() == VertexFormat.Mode.QUADS) {
-            builtBuffer.sortQuads(allocator, RenderSystem.getProjectionType().vertexSorting());
-            indices = pipeline.getVertexFormat().uploadImmediateIndexBuffer(builtBuffer.indexBuffer());
-            indexType = builtBuffer.drawState().indexType();
-        } else {
-            RenderSystem.AutoStorageIndexBuffer shapeIndexBuffer = RenderSystem
-                    .getSequentialBuffer(pipeline.getVertexFormatMode());
-            indices = shapeIndexBuffer.getBuffer(drawParameters.indexCount());
-            indexType = shapeIndexBuffer.type();
-        }
-
-        GpuBufferSlice dynamicTransforms = RenderSystem.getDynamicUniforms()
-                .writeTransform(RenderSystem.getModelViewMatrix(), COLOR_MODULATOR, MODEL_OFFSET, TEXTURE_MATRIX);
-        RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-                () -> "icestom_mod render pipeline",
-                client.getMainRenderTarget().getColorTextureView(), OptionalInt.empty(),
-                client.getMainRenderTarget().getDepthTextureView(), OptionalDouble.empty());
-
-        try {
-            renderPass.setPipeline(pipeline);
-            RenderSystem.bindDefaultUniforms(renderPass);
-            renderPass.setUniform("DynamicTransforms", dynamicTransforms);
-            renderPass.setVertexBuffer(0, vertices);
-            renderPass.setIndexBuffer(indices, indexType);
-            renderPass.drawIndexed(0 / format.getVertexSize(), 0, drawParameters.indexCount(), 1);
-        } catch (Throwable var13) {
-            if (renderPass != null) {
-                try {
-                    renderPass.close();
-                } catch (Throwable var12) {
-                    var13.addSuppressed(var12);
-                }
-            }
-
-            throw var13;
-        }
-
-        if (renderPass != null) {
-            renderPass.close();
-        }
-
-        builtBuffer.close();
     }
 }

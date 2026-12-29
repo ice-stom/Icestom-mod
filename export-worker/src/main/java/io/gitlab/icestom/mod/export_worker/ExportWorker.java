@@ -1,4 +1,5 @@
 import io.gitlab.icestom.mod.export_worker.AnvilDisplayEntityExporter;
+import io.gitlab.icestom.mod.export_worker.CulledAnvilPolar;
 import net.hollowcube.polar.*;
 import net.kyori.adventure.nbt.CompoundBinaryTag;
 import net.kyori.adventure.nbt.ListBinaryTag;
@@ -21,7 +22,7 @@ void main(String[] args) {
         serverInitialized = true;
 
         System.out.println("STATUS:Loading Anvil World");
-        PolarWorld polarWorld = AnvilPolar.anvilToPolar(anvilPath);
+        PolarWorld polarWorld = CulledAnvilPolar.anvilToPolar(anvilPath, ChunkSelector.all());
 
         System.out.println("STATUS:Loading Display Entities");
         var displayEntities = AnvilDisplayEntityExporter.read(anvilPath);

@@ -21,20 +21,19 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
-import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.server.IntegratedServer;
-import net.minecraft.client.telemetry.events.WorldLoadEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.storage.LevelResource;
-import org.lwjgl.glfw.GLFW;
+import org.lwjgl.sdl.SDLScancode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -46,17 +45,17 @@ public class IceStomModClient implements ClientModInitializer {
 
     public static final Path ROOT_DATA_DIR = FabricLoader.getInstance().getGameDir().resolve("icestom");
 
-    public static final KeyMapping EDITOR_SPECIAL = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+    public static final KeyMapping EDITOR_SPECIAL = KeyMappingHelper.registerKeyMapping(new KeyMapping(
             "key." + IceStomMod.MOD_ID + ".editor_special",
-            InputConstants.Type.KEYSYM,
-            GLFW.GLFW_KEY_GRAVE_ACCENT,
+            InputConstants.Type.KEYBOARD,
+            SDLScancode.SDL_SCANCODE_GRAVE,
             CATEGORY
     ));
 
-    public static final KeyMapping EDITOR_DETAILS = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+    public static final KeyMapping EDITOR_DETAILS = KeyMappingHelper.registerKeyMapping(new KeyMapping(
             "key." + IceStomMod.MOD_ID + ".editor_label",
-            InputConstants.Type.KEYSYM,
-            GLFW.GLFW_KEY_LEFT_ALT,
+            InputConstants.Type.KEYBOARD,
+            SDLScancode.SDL_SCANCODE_LALT,
             CATEGORY
     ));
 
@@ -101,18 +100,20 @@ public class IceStomModClient implements ClientModInitializer {
             System.out.println("You left the server!");
         });
 
-        WorldRenderEvents.END_MAIN.register(context -> {
+        LevelRenderEvents.END_MAIN.register(context -> {
             FeatureLabelRenderer.setShowDetails(EDITOR_DETAILS.isDown());
         });
 
         pipelines.forEach((pipeline) -> {
-            WorldRenderEvents.END_MAIN.register(pipeline::extractAndDraw);
+            LevelRenderEvents.END_MAIN.register(pipeline::extractAndDraw);
         });
 
         boolean ignored_ = ROOT_DATA_DIR.toFile().mkdirs();
 
-        WorldRenderEvents.START_MAIN.register(
-                context -> this.gizmoHandler.tick(context.gameRenderer().getMainCamera().getPartialTickTime()));
+        LevelRenderEvents.START_MAIN.register(
+                context -> this.gizmoHandler.tick(context.gameRenderer().mainCamera().getCameraEntityPartialTicks(
+                        Minecraft.getInstance().getDeltaTracker()
+                )));
 
         HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, IceStomMod.id("track_editor"), trackEditor);
 
@@ -141,8 +142,8 @@ public class IceStomModClient implements ClientModInitializer {
 
                 TrackLoader.saveEnvironmentFile(new FileOutputStream(file), environmentFile);
             } catch (IOException e) {
-                client.doRunTask(() -> {
-                    client.gui.getChat().addMessage(Component.literal("Failed to load environment data:" + e));
+                client.execute(() -> {
+                    client.gui.hud.getChat().addClientSystemMessage(Component.literal("Failed to load environment data:" + e));
                 });
             }
 
@@ -160,8 +161,8 @@ public class IceStomModClient implements ClientModInitializer {
                         this.trackHandler.loadTrack(Track.fromTrackData(trackFile));
                     } catch (RuntimeException | IOException e) {
                         client.execute(() -> {
-                            client.gui.getChat().addMessage(Component.literal("Failed to load " + file.getName()).withStyle(ChatFormatting.RED));
-                            client.gui.getChat().addMessage(Component.literal(e.toString()).withStyle(ChatFormatting.RED));
+                            client.gui.hud.getChat().addClientSystemMessage(Component.literal("Failed to load " + file.getName()).withStyle(ChatFormatting.RED));
+                            client.gui.hud.getChat().addClientSystemMessage(Component.literal(e.toString()).withStyle(ChatFormatting.RED));
                         });
                     }
                 }
@@ -183,10 +184,6 @@ public class IceStomModClient implements ClientModInitializer {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
             dispatcher.register((new TrackEditCommand()).command());
         });
-    }
-
-    public void closePipelines() {
-        this.pipelines.forEach(IcestomRenderPipeline::close);
     }
 
     public GizmoHandler getGizmoHandler() {
